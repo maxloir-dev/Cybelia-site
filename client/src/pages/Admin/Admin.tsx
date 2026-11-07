@@ -248,7 +248,10 @@ function Admin() {
 			}
 
 			const dimensionBaseId = nouveauProduit.categorie_id === 1 ? 1 : 3;
-			const prixFinal = Number(dimensionsPrixAjout[dimensionBaseId] ?? 0);
+			const prixFinal =
+				nouveauProduit.categorie_id === 3
+					? nouveauProduit.prix
+					: Number(dimensionsPrixAjout[dimensionBaseId] ?? 0);
 
 			const formData = new FormData();
 			formData.append("nom", nouveauProduit.nom);
@@ -259,15 +262,19 @@ function Admin() {
 			formData.append("categorie_id", String(nouveauProduit.categorie_id));
 			const result = await addProduit(formData);
 
-			const dimensionsARenseigner = Object.entries(dimensionsPrixAjout).filter(
-				([, prix]) =>
-					prix.trim() !== "" && !isNaN(Number(prix)) && Number(prix) >= 0,
-			);
-			await Promise.all(
-				dimensionsARenseigner.map(([dimId, prix]) =>
-					upsertDimensionProduit(result.id, Number(dimId), Number(prix)),
-				),
-			);
+			if (nouveauProduit.categorie_id !== 3) {
+				const dimensionsARenseigner = Object.entries(
+					dimensionsPrixAjout,
+				).filter(
+					([, prix]) =>
+						prix.trim() !== "" && !isNaN(Number(prix)) && Number(prix) >= 0,
+				);
+				await Promise.all(
+					dimensionsARenseigner.map(([dimId, prix]) =>
+						upsertDimensionProduit(result.id, Number(dimId), Number(prix)),
+					),
+				);
+			}
 
 			setNouveauProduit({
 				nom: "",
@@ -982,6 +989,13 @@ function Admin() {
 					>
 						Affiches
 					</ActionButton>
+
+					<ActionButton
+						inverse={categorieFiltre !== 3}
+						onClick={() => allerProduits(3)}
+					>
+						Accessoires
+					</ActionButton>
 				</div>
 
 				<div className="admin-top">
@@ -1127,6 +1141,7 @@ function Admin() {
 							>
 								<option value="Carte postale">Carte postale</option>
 								<option value="Affiche">Affiche</option>
+								<option value="Accessoire">Accessoire</option>
 							</select>
 						) : (
 							<p className="subtitle">{produitSelectionne.categorie}</p>
@@ -1312,7 +1327,11 @@ function Admin() {
 												image_url: imagePrincipaleFinale,
 												mockup_url: mockupFinal || null,
 												categorie_id:
-													produitEdite.categorie === "Carte postale" ? 1 : 2,
+													produitEdite.categorie === "Carte postale"
+														? 1
+														: produitEdite.categorie === "Accessoire"
+															? 3
+															: 2,
 											});
 
 											// Recharge le produit frais depuis la base
@@ -1375,39 +1394,87 @@ function Admin() {
 						)}
 					</div>
 				</div>
-
-				<div className="admin-dimensions">
-					<h2>Dimensions & prix</h2>
-					<div className="admin-dimensions-liste">
-						{tousLesDimensions.map((dim) => {
-							const active = dimensionsProduit.find((d) => d.id === dim.id);
-							return (
-								<div key={dim.id} className="admin-dimension-ligne">
-									<span className="admin-dimension-label">{dim.label}</span>
-									<input
-										type="number"
-										step="0.01"
-										min="0"
-										className="admin-edit-input admin-dimension-prix"
-										placeholder="Prix €"
-										value={
-											nouveauPrix[dim.id] ?? (active ? String(active.prix) : "")
-										}
-										onChange={(e) =>
-											setNouveauPrix({
-												...nouveauPrix,
-												[dim.id]: e.target.value,
-											})
-										}
-									/>
-									{active ? (
-										<div className="admin-dimension-actions">
+				{produitSelectionne.categorie !== "Accessoire" && (
+					<div className="admin-dimensions">
+						<h2>Dimensions & prix</h2>
+						<div className="admin-dimensions-liste">
+							{tousLesDimensions.map((dim) => {
+								const active = dimensionsProduit.find((d) => d.id === dim.id);
+								return (
+									<div key={dim.id} className="admin-dimension-ligne">
+										<span className="admin-dimension-label">{dim.label}</span>
+										<input
+											type="number"
+											step="0.01"
+											min="0"
+											className="admin-edit-input admin-dimension-prix"
+											placeholder="Prix €"
+											value={
+												nouveauPrix[dim.id] ??
+												(active ? String(active.prix) : "")
+											}
+											onChange={(e) =>
+												setNouveauPrix({
+													...nouveauPrix,
+													[dim.id]: e.target.value,
+												})
+											}
+										/>
+										{active ? (
+											<div className="admin-dimension-actions">
+												<button
+													type="button"
+													className="admin-btn admin-btn--modifier"
+													onClick={async () => {
+														const prix = Number(nouveauPrix[dim.id]);
+														if (Number.isNaN(prix) || prix < 0) return;
+														await upsertDimensionProduit(
+															produitSelectionne.id,
+															dim.id,
+															prix,
+														);
+														const actives = await getDimensionsByProduit(
+															produitSelectionne.id,
+														);
+														setDimensionsProduit(actives);
+													}}
+												>
+													Mettre à jour
+												</button>
+												<button
+													type="button"
+													className="admin-btn admin-btn--supprimer"
+													onClick={async () => {
+														await deleteDimensionProduit(
+															produitSelectionne.id,
+															dim.id,
+														);
+														const actives = await getDimensionsByProduit(
+															produitSelectionne.id,
+														);
+														setDimensionsProduit(actives);
+														setNouveauPrix((prev) => {
+															const copy = { ...prev };
+															delete copy[dim.id];
+															return copy;
+														});
+													}}
+												>
+													Retirer
+												</button>
+											</div>
+										) : (
 											<button
 												type="button"
 												className="admin-btn admin-btn--modifier"
 												onClick={async () => {
 													const prix = Number(nouveauPrix[dim.id]);
-													if (Number.isNaN(prix) || prix < 0) return;
+													if (
+														Number.isNaN(prix) ||
+														prix < 0 ||
+														!nouveauPrix[dim.id]
+													)
+														return;
 													await upsertDimensionProduit(
 														produitSelectionne.id,
 														dim.id,
@@ -1419,61 +1486,15 @@ function Admin() {
 													setDimensionsProduit(actives);
 												}}
 											>
-												Mettre à jour
+												Ajouter
 											</button>
-											<button
-												type="button"
-												className="admin-btn admin-btn--supprimer"
-												onClick={async () => {
-													await deleteDimensionProduit(
-														produitSelectionne.id,
-														dim.id,
-													);
-													const actives = await getDimensionsByProduit(
-														produitSelectionne.id,
-													);
-													setDimensionsProduit(actives);
-													setNouveauPrix((prev) => {
-														const copy = { ...prev };
-														delete copy[dim.id];
-														return copy;
-													});
-												}}
-											>
-												Retirer
-											</button>
-										</div>
-									) : (
-										<button
-											type="button"
-											className="admin-btn admin-btn--modifier"
-											onClick={async () => {
-												const prix = Number(nouveauPrix[dim.id]);
-												if (
-													Number.isNaN(prix) ||
-													prix < 0 ||
-													!nouveauPrix[dim.id]
-												)
-													return;
-												await upsertDimensionProduit(
-													produitSelectionne.id,
-													dim.id,
-													prix,
-												);
-												const actives = await getDimensionsByProduit(
-													produitSelectionne.id,
-												);
-												setDimensionsProduit(actives);
-											}}
-										>
-											Ajouter
-										</button>
-									)}
-								</div>
-							);
-						})}
+										)}
+									</div>
+								);
+							})}
+						</div>
 					</div>
-				</div>
+				)}
 			</main>
 		);
 	}
@@ -1549,41 +1570,62 @@ function Admin() {
 						>
 							<option value={1}>Carte postale</option>
 							<option value={2}>Affiche</option>
+							<option value={3}>Accessoire</option>
 						</select>
 					</div>
 
-					{tousLesDimensions.length > 0 && (
+					{nouveauProduit.categorie_id === 3 ? (
 						<div className="admin-form__field">
-							<span className="admin-form__section-title">
-								Formats et prix — renseigner au moins le format principal
-							</span>
-							{tousLesDimensions.map((d) => {
-								const estBase =
-									(nouveauProduit.categorie_id === 1 && d.id === 1) ||
-									(nouveauProduit.categorie_id === 2 && d.id === 3);
-								return (
-									<div key={d.id} className="admin-form__dimension-ligne">
-										<span className="admin-form__dimension-label">
-											{d.label} {estBase && <em>(format principal)</em>}
-										</span>
-										<input
-											type="number"
-											step="0.01"
-											min="0"
-											placeholder="Prix €"
-											className="admin-edit-input admin-form__dimension-prix"
-											value={dimensionsPrixAjout[d.id] ?? ""}
-											onChange={(e) =>
-												setDimensionsPrixAjout({
-													...dimensionsPrixAjout,
-													[d.id]: e.target.value,
-												})
-											}
-										/>
-									</div>
-								);
-							})}
+							<label htmlFor="prix-accessoire">Prix (€)</label>
+							<input
+								id="prix-accessoire"
+								type="number"
+								step="0.01"
+								min="0"
+								className="admin-edit-input"
+								value={nouveauProduit.prix}
+								onChange={(e) =>
+									setNouveauProduit({
+										...nouveauProduit,
+										prix: Number(e.target.value),
+									})
+								}
+							/>
 						</div>
+					) : (
+						tousLesDimensions.length > 0 && (
+							<div className="admin-form__field">
+								<span className="admin-form__section-title">
+									Formats et prix — renseigner au moins le format principal
+								</span>
+								{tousLesDimensions.map((d) => {
+									const estBase =
+										(nouveauProduit.categorie_id === 1 && d.id === 1) ||
+										(nouveauProduit.categorie_id === 2 && d.id === 3);
+									return (
+										<div key={d.id} className="admin-form__dimension-ligne">
+											<span className="admin-form__dimension-label">
+												{d.label} {estBase && <em>(format principal)</em>}
+											</span>
+											<input
+												type="number"
+												step="0.01"
+												min="0"
+												placeholder="Prix €"
+												className="admin-edit-input admin-form__dimension-prix"
+												value={dimensionsPrixAjout[d.id] ?? ""}
+												onChange={(e) =>
+													setDimensionsPrixAjout({
+														...dimensionsPrixAjout,
+														[d.id]: e.target.value,
+													})
+												}
+											/>
+										</div>
+									);
+								})}
+							</div>
+						)
 					)}
 
 					<div className="admin-form__field">

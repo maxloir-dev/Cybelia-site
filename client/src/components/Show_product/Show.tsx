@@ -300,7 +300,13 @@ export default function Show({ categorieId, titre }: Props) {
 			<SEO
 				titre={titre}
 				description={`Découvrez notre collection de ${titre.toLowerCase()} — créations artisanales uniques faites à la main par Cybelia.`}
-				url={`https://cybelearchitecture.com/shop/${categorieId === 1 ? "cartes" : "affiches"}`}
+				url={`https://cybelearchitecture.com/shop/${
+					categorieId === 1
+						? "cartes"
+						: categorieId === 2
+							? "affiches"
+							: "accessoires"
+				}`}
 			/>
 			<div className="shop-top">
 				<h1 className="shop-title">{titre}</h1>
@@ -394,7 +400,9 @@ export default function Show({ categorieId, titre }: Props) {
 							/>
 							<h3 className="shop-card-nom">{p.nom}</h3>
 							<p className="shop-card-prix">
-								<span className="shop-card-prix-label">À partir de </span>
+								{categorieId === 2 && (
+									<span className="shop-card-prix-label">À partir de </span>
+								)}
 								{Number(p.prix).toFixed(2)} €
 							</p>
 
@@ -406,7 +414,9 @@ export default function Show({ categorieId, titre }: Props) {
 									ouvrirDetail(p);
 								}}
 							>
-								<span className="button-text">Choisir un format</span>
+								<span className="button-text">
+									{categorieId === 2 ? "Choisir un format" : "Voir le produit"}
+								</span>
 							</button>
 
 							{estAdmin && (
@@ -487,7 +497,9 @@ export default function Show({ categorieId, titre }: Props) {
 							{categorieId !== 2 && (
 								<div>
 									<label className="form-label" htmlFor="input-prix">
-										Carte postale (10,5 × 14,8 cm) *
+										{categorieId === 1
+											? "Carte postale (10,5 × 14,8 cm) *"
+											: "Prix *"}{" "}
 									</label>
 									<input
 										id="input-prix"

@@ -74,66 +74,70 @@ function App() {
 				<ScrollToTop />
 				<Chrome introPlayed={introPlayed}>
 					<Routes>
-					{/* Routes publiques */}
-					<Route
-						path="/"
-						element={<Home onIntroComplete={() => setIntroPlayed(true)} />}
-					/>
-					<Route path="/login" element={<Login />} />
-					<Route path="/register" element={<Register />} />
-					<Route path="/forgot-password" element={<ForgotPassword />} />
-					<Route path="/reset-password/:token" element={<ResetPassword />} />
-					<Route path="/shop" element={<Shop />} />
-					<Route
-						path="/shop/cartes"
-						element={<Show categorieId={1} titre="Cartes postales" />}
-					/>
-					<Route
-						path="/shop/affiches"
-						element={<Show categorieId={2} titre="Affiches" />}
-					/>
-					<Route path="/about" element={<About />} />
-					<Route path="/contact" element={<Contact />} />
-					<Route path="/personnalise" element={<Personnalise />} />
-					<Route path="/cgu" element={<Cgu />} />
-					<Route path="/cgv" element={<Cgv />} />
-					<Route path="/confidentialite" element={<Confidentialite />} />
-					<Route path="/mentions-legales" element={<MentionsLegales />} />
+						{/* Routes publiques */}
+						<Route
+							path="/"
+							element={<Home onIntroComplete={() => setIntroPlayed(true)} />}
+						/>
+						<Route path="/login" element={<Login />} />
+						<Route path="/register" element={<Register />} />
+						<Route path="/forgot-password" element={<ForgotPassword />} />
+						<Route path="/reset-password/:token" element={<ResetPassword />} />
+						<Route path="/shop" element={<Shop />} />
+						<Route
+							path="/shop/cartes"
+							element={<Show categorieId={1} titre="Cartes postales" />}
+						/>
+						<Route
+							path="/shop/affiches"
+							element={<Show categorieId={2} titre="Affiches" />}
+						/>
+						<Route
+							path="/shop/accessoires"
+							element={<Show categorieId={3} titre="Accessoires" />}
+						/>
+						<Route path="/about" element={<About />} />
+						<Route path="/contact" element={<Contact />} />
+						<Route path="/personnalise" element={<Personnalise />} />
+						<Route path="/cgu" element={<Cgu />} />
+						<Route path="/cgv" element={<Cgv />} />
+						<Route path="/confidentialite" element={<Confidentialite />} />
+						<Route path="/mentions-legales" element={<MentionsLegales />} />
 
-					{/* Panier consultable librement, sans connexion */}
-					<Route path="/panier" element={<Panier />} />
+						{/* Panier consultable librement, sans connexion */}
+						<Route path="/panier" element={<Panier />} />
 
-					{/* Routes client connecté */}
-					<Route
-						path="/profil"
-						element={
-							<ProtectedRoute>
-								<Profil />
-							</ProtectedRoute>
-						}
-					/>
-					<Route
-						path="/checkout"
-						element={
-							<ProtectedRoute>
-								<Checkout />
-							</ProtectedRoute>
-						}
-					/>
-					<Route path="/success" element={<Success />} />
+						{/* Routes client connecté */}
+						<Route
+							path="/profil"
+							element={
+								<ProtectedRoute>
+									<Profil />
+								</ProtectedRoute>
+							}
+						/>
+						<Route
+							path="/checkout"
+							element={
+								<ProtectedRoute>
+									<Checkout />
+								</ProtectedRoute>
+							}
+						/>
+						<Route path="/success" element={<Success />} />
 
-					{/* Routes gérante uniquement */}
-					<Route
-						path="/admin"
-						element={
-							<ProtectedRoute adminSeulement={true}>
-								<Admin />
-							</ProtectedRoute>
-						}
-					/>
+						{/* Routes gérante uniquement */}
+						<Route
+							path="/admin"
+							element={
+								<ProtectedRoute adminSeulement={true}>
+									<Admin />
+								</ProtectedRoute>
+							}
+						/>
 
-					{/* Toute URL inconnue : évite une page vide sans issue */}
-					<Route path="*" element={<NotFound />} />
+						{/* Toute URL inconnue : évite une page vide sans issue */}
+						<Route path="*" element={<NotFound />} />
 					</Routes>
 				</Chrome>
 			</BrowserRouter>

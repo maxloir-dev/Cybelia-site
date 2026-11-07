@@ -7,6 +7,7 @@ const affichesImg =
 	"https://res.cloudinary.com/dgi4qubrq/image/upload/v1782071960/Mockup-44-Nantes-Tourlu_wvbwwf.jpg";
 const cartesImg =
 	"https://res.cloudinary.com/dgi4qubrq/image/upload/v1782071958/Mockup_carte_postale_oc9ege.jpg";
+const accessoiresImg = "https://picsum.photos/seed/accessoires/800/1000";
 
 export default function Shop() {
 	return (
@@ -50,6 +51,20 @@ export default function Shop() {
 					<div className="shop-categorie-overlay">
 						<div className="shop-categorie-content">
 							<span className="shop-categorie-label">Cartes postales</span>
+							<span className="shop-categorie-arrow">Découvrir →</span>
+						</div>
+					</div>
+				</Link>
+				<Link to="/shop/accessoires" className="shop-categorie-card">
+					<img
+						src={cloudinaryUrl(accessoiresImg, 800)}
+						alt="Accessoires"
+						className="shop-categorie-img"
+						loading="lazy"
+					/>
+					<div className="shop-categorie-overlay">
+						<div className="shop-categorie-content">
+							<span className="shop-categorie-label">Accessoires</span>
 							<span className="shop-categorie-arrow">Découvrir →</span>
 						</div>
 					</div>
