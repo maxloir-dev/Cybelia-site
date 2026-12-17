@@ -1,0 +1,112 @@
+.recap {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.recap__titre {
+	font-family: var(--font-title);
+	font-size: 1.1rem;
+	letter-spacing: 2px;
+	color: var(--color-text);
+	margin: 0 0 4px;
+}
+
+.recap__attente {
+	font-family: var(--font-body);
+	font-size: 0.9rem;
+	color: var(--color-secondary);
+}
+
+.recap__lignes {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding-bottom: 12px;
+	border-bottom: 1px solid rgba(150, 88, 70, 0.15);
+}
+
+.recap__ligne {
+	display: flex;
+	justify-content: space-between;
+	gap: 16px;
+	font-family: var(--font-body);
+	font-size: 0.9rem;
+	color: var(--color-secondary);
+}
+
+.recap__nom {
+	flex: 1;
+}
+
+.recap__ligne--sous-total {
+	padding-top: 4px;
+}
+
+/* Détail des forfaits, sous la ligne Livraison */
+.recap__frais-detail {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	margin: -4px 0 4px;
+	padding-left: 12px;
+	border-left: 2px solid rgba(150, 88, 70, 0.15);
+}
+
+.recap__frais-ligne {
+	font-family: var(--font-body);
+	font-size: 0.75rem;
+	color: var(--color-secondary);
+	margin: 0;
+}
+
+.recap__frais-regle {
+	font-family: var(--font-body);
+	font-size: 0.7rem;
+	font-style: italic;
+	color: var(--color-secondary);
+	margin: 2px 0 0;
+}
+
+.recap__ligne--total {
+	font-family: var(--font-title);
+	font-size: 1.1rem;
+	letter-spacing: 1px;
+	color: var(--color-text);
+	padding-top: 12px;
+	border-top: 1px solid rgba(150, 88, 70, 0.2);
+}
+
+/* Échec du calcul des montants, avec relance manuelle */
+.recap-erreur {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 10px;
+	padding: 16px;
+	border: 1px solid rgba(150, 88, 70, 0.25);
+}
+
+.recap-erreur__texte {
+	font-family: var(--font-body);
+	font-size: 0.9rem;
+	color: var(--color-text);
+	margin: 0;
+}
+
+.recap-erreur__bouton {
+	font-family: var(--font-body);
+	font-size: 0.85rem;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: #fff;
+	background-color: var(--color-text);
+	border: none;
+	padding: 10px 20px;
+	cursor: pointer;
+	transition: opacity 0.2s;
+}
+
+.recap-erreur__bouton:hover {
+	opacity: 0.85;
+}

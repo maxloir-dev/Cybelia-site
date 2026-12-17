@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useCart } from "../store/CartContext";
 import { useAuth } from "../store/AuthContext";
@@ -10,14 +10,16 @@ import {
 	estimerPanier,
 	type EstimationPanier,
 } from "../api/panierService";
+import RecapPanier from "../components/RecapPanier/RecapPanier";
 
 function Panier() {
-	const { items, total, supprimerDuPanier, modifierQuantite, viderPanier } =
+	const { items, supprimerDuPanier, modifierQuantite, viderPanier } =
 		useCart();
 	const { estConnecte } = useAuth();
 	const navigate = useNavigate();
 
 	const [estimation, setEstimation] = useState<EstimationPanier | null>(null);
+	const [erreurEstimation, setErreurEstimation] = useState("");
 
 	useEffect(() => {
 		window.scrollTo(0, 0);
@@ -25,12 +27,12 @@ function Panier() {
 
 	// Les frais de livraison sont calculés par le serveur à chaque
 	// modification du panier (voir server/src/services/panierService.ts).
-	useEffect(() => {
+	const chargerEstimation = useCallback(() => {
 		if (items.length === 0) {
 			setEstimation(null);
 			return;
 		}
-
+		setErreurEstimation("");
 		estimerPanier(
 			items.map((item) => ({
 				produit_id: item.id,
@@ -38,9 +40,25 @@ function Panier() {
 				dimension_id: item.dimension_id ?? null,
 			})),
 		)
-			.then(setEstimation)
-			.catch(() => setEstimation(null));
+			.then((donnees) => {
+				setEstimation(donnees);
+				setErreurEstimation("");
+			})
+			.catch((err) => {
+				setEstimation(null);
+				// 400 : le panier lui-même est en cause, le message du serveur
+				// explique quoi. Sinon, panne passagère : réessayer a du sens.
+				setErreurEstimation(
+					err?.response?.status === 400
+						? (err.response.data?.error ?? "Votre panier n'est pas valide.")
+						: "Le montant n'a pas pu être calculé.",
+				);
+			});
 	}, [items]);
+
+	useEffect(() => {
+		chargerEstimation();
+	}, [chargerEstimation]);
 
 	const handleCommander = () => {
 		if (!estConnecte) {
@@ -130,26 +148,20 @@ function Panier() {
 				{/* Colonne droite — récap */}
 				<div className="panier-droite">
 					<div className="panier-recap">
-						<h2 className="panier-recap__titre">Récapitulatif</h2>
-
-						<div className="panier-recap__ligne">
-							<span>Sous-total</span>
-							<span>{total.toFixed(2)} €</span>
-						</div>
-						<div className="panier-recap__ligne">
-							<span>Livraison</span>
-							<span>
-								{estimation
-									? `${estimation.frais_livraison.toFixed(2)} €`
-									: "Calcul en cours…"}
-							</span>
-						</div>
-						<div className="panier-recap__ligne panier-recap__ligne--total">
-							<span>Total</span>
-							<span>
-								{(estimation ? estimation.montant_total : total).toFixed(2)} €
-							</span>
-						</div>
+						{erreurEstimation ? (
+							<div className="recap-erreur">
+								<p className="recap-erreur__texte">{erreurEstimation}</p>
+								<button
+									type="button"
+									className="recap-erreur__bouton"
+									onClick={chargerEstimation}
+								>
+									Réessayer
+								</button>
+							</div>
+						) : (
+							<RecapPanier estimation={estimation} />
+						)}
 
 						<div className="panier-actions">
 							<ActionButton onClick={handleCommander}>

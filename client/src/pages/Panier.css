@@ -173,33 +173,6 @@
 	gap: 16px;
 }
 
-.panier-recap__titre {
-	font-family: var(--font-title);
-	font-size: 1rem;
-	letter-spacing: 2px;
-	text-transform: uppercase;
-	color: var(--color-primary);
-	margin-bottom: 8px;
-}
-
-.panier-recap__ligne {
-	display: flex;
-	justify-content: space-between;
-	font-size: 0.9rem;
-	color: var(--color-secondary);
-	padding-bottom: 12px;
-	border-bottom: 1px solid rgba(150, 88, 70, 0.1);
-}
-
-.panier-recap__ligne--total {
-	font-family: var(--font-title);
-	font-size: 1.1rem;
-	color: var(--color-primary);
-	border-bottom: none;
-	padding-bottom: 0;
-	margin-top: 4px;
-}
-
 /* ============================================
    Actions
 ============================================ */
