@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { loadStripe } from "@stripe/stripe-js";
 import { Elements } from "@stripe/react-stripe-js";
 import { useCart } from "../store/CartContext";
 import api from "../api/axios";
+import { estimerPanier, type EstimationPanier } from "../api/panierService";
+import RecapPanier from "../components/RecapPanier/RecapPanier";
 import CheckoutForm from "../components/Checkout/CheckoutForm";
 import type { LivraisonData } from "../types";
 import "./Checkout.css";
@@ -24,7 +26,7 @@ const livraisonVide: LivraisonData = {
 };
 
 function Checkout() {
-	const { items, total } = useCart();
+	const { items } = useCart();
 	const [etape, setEtape] = useState<1 | 2>(1);
 	const [livraison, setLivraison] = useState<LivraisonData>(livraisonVide);
 	const [erreurs, setErreurs] = useState<Partial<Record<keyof LivraisonData, string>>>({});
@@ -32,7 +34,48 @@ function Checkout() {
 	const [erreurPaiement, setErreurPaiement] = useState("");
 	const [cgvAcceptees, setCgvAcceptees] = useState(false);
 	const [erreurCgv, setErreurCgv] = useState("");
+	const [estimation, setEstimation] = useState<EstimationPanier | null>(null);
+	const [erreurEstimation, setErreurEstimation] = useState("");
+	// Conservé hors du state : le modifier ne doit pas relancer l'effet qui
+	// l'alimente, sous peine de boucle.
+	const paymentIntentId = useRef<string | null>(null);
 	const navigate = useNavigate();
+
+	// Les montants affichés ici doivent être EXACTEMENT ceux envoyés à Stripe :
+	// c'est le même calcul serveur (calculerPanier) qui alimente les deux.
+	const chargerEstimation = useCallback(() => {
+		if (items.length === 0) {
+			setEstimation(null);
+			return;
+		}
+		setErreurEstimation("");
+		estimerPanier(
+			items.map((item) => ({
+				produit_id: item.id,
+				quantite: item.quantite,
+				dimension_id: item.dimension_id ?? null,
+			})),
+		)
+			.then((donnees) => {
+				setEstimation(donnees);
+				setErreurEstimation("");
+			})
+			.catch((err) => {
+				setEstimation(null);
+				// Un panier refusé (article supprimé, trop de lignes) n'est pas
+				// réessayable : on montre la raison plutôt qu'un message d'attente.
+				setErreurEstimation(
+					err?.response?.status === 400
+						? (err.response.data?.error ??
+							"Votre panier n'est pas valide.")
+						: "Le montant n'a pas pu être calculé.",
+				);
+			});
+	}, [items]);
+
+	useEffect(() => {
+		chargerEstimation();
+	}, [chargerEstimation]);
 
 	useEffect(() => {
 		// items.length > 0 : évite un appel parasite quand le panier est vidé
@@ -48,16 +91,33 @@ function Checkout() {
 			// La livraison est envoyée dès maintenant : elle est stockée dans la
 			// metadata du PaymentIntent pour que le webhook puisse créer la commande.
 			api
-				.post("/stripe/create-payment-intent", { lignes, livraison })
+				.post("/stripe/create-payment-intent", {
+					lignes,
+					livraison,
+					payment_intent_id: paymentIntentId.current,
+				})
 				.then(({ data }) => {
 					setClientSecret(data.clientSecret);
+					paymentIntentId.current = data.paymentIntentId ?? null;
 					setErreurPaiement("");
 				})
-				.catch(() =>
+				.catch((err) => {
+					const statut = err?.response?.status;
+					console.error(
+						"[checkout] création du PaymentIntent échouée :",
+						statut,
+						err?.response?.data?.error ?? err?.message,
+					);
+					// 400 : le panier ou l'adresse sont en cause, réessayer n'y
+					// changera rien — le message du serveur est rédigé pour le client.
+					// 502 : panne Stripe, là réessayer a du sens.
 					setErreurPaiement(
-						"Impossible d'initialiser le paiement. Réessayez dans un instant.",
-					),
-				);
+						statut === 400
+							? (err.response.data?.error ??
+								"Votre commande n'a pas pu être validée.")
+							: "Le service de paiement est momentanément indisponible. Réessayez dans un instant.",
+					);
+				});
 		}
 	}, [etape, items, livraison]);
 
@@ -69,6 +129,11 @@ function Checkout() {
 		else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(livraison.email)) e.email = "Email invalide";
 		if (!livraison.adresse.trim()) e.adresse = "Obligatoire";
 		if (!livraison.code_postal.trim()) e.code_postal = "Obligatoire";
+		else if (!/^\d{5}$/.test(livraison.code_postal.trim()))
+			e.code_postal = "5 chiffres attendus";
+		// 97xxx / 98xxx : hors France métropolitaine (CGV art. 7). Corse 20xxx acceptée.
+		else if (/^9[78]/.test(livraison.code_postal.trim()))
+			e.code_postal = "Nous ne livrons qu'en France métropolitaine";
 		if (!livraison.ville.trim()) e.ville = "Obligatoire";
 		if (!livraison.pays.trim()) e.pays = "Obligatoire";
 		return e;
@@ -83,6 +148,15 @@ function Checkout() {
 		}
 		if (!cgvAcceptees) {
 			setErreurCgv("Vous devez accepter les CGV pour continuer");
+			return;
+		}
+		// Sans le montant serveur, on afficherait un total provisoire puis on en
+		// débiterait un autre : on attend plutôt l'estimation.
+		if (!estimation) {
+			setErreurPaiement(
+				erreurEstimation ||
+					"Le montant total est en cours de calcul. Réessayez dans un instant.",
+			);
 			return;
 		}
 		setErreurs({});
@@ -125,22 +199,20 @@ function Checkout() {
 			<div className="checkout-layout">
 				{/* Colonne gauche — récapitulatif */}
 				<div className="checkout-recap">
-					<h2 className="checkout-recap__titre">Récapitulatif</h2>
-					<div className="checkout-recap__liste">
-						{items.map((item) => (
-							<div key={item.cartKey} className="checkout-recap__item">
-								<span className="checkout-recap__nom">
-									{item.quantite}x {item.nom}
-									{item.dimension_label && ` — ${item.dimension_label}`}
-								</span>
-								<span>{(item.prix * item.quantite).toFixed(2)} €</span>
-							</div>
-						))}
-					</div>
-					<div className="checkout-recap__total">
-						<span>Total</span>
-						<span>{total.toFixed(2)} €</span>
-					</div>
+					{erreurEstimation ? (
+						<div className="recap-erreur">
+							<p className="recap-erreur__texte">{erreurEstimation}</p>
+							<button
+								type="button"
+								className="recap-erreur__bouton"
+								onClick={chargerEstimation}
+							>
+								Réessayer
+							</button>
+						</div>
+					) : (
+						<RecapPanier estimation={estimation} />
+					)}
 				</div>
 
 				{/* Colonne droite */}
@@ -164,7 +236,12 @@ function Checkout() {
 								{champ("ville", "Ville")}
 							</div>
 
-							{champ("pays", "Pays")}
+							{/* Les CGV (art. 7) limitent la vente à la France métropolitaine :
+							    pas de champ libre, et le serveur revérifie. */}
+							<div className="checkout-champ">
+								<span className="checkout-label">Pays</span>
+								<p className="checkout-pays-fixe">France métropolitaine</p>
+							</div>
 
 							<div className="checkout-cgv">
 								<label className="checkout-cgv-label">

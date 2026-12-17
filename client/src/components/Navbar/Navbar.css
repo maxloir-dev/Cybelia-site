@@ -240,9 +240,11 @@
 }
 
 .navbar-logo-img {
-	height: 70px;
+	/* Agrandi au maximum de ce que laisse la hauteur de navbar (105px) :
+	   le nom « Cybele architecture » fait partie du SVG, il grandit avec. */
+	height: 92px;
 	width: auto;
-	margin-top: 7px;
+	margin-top: 4px;
 }
 
 .navbar-icon {
@@ -349,7 +351,7 @@
 	}
 
 	.navbar-logo-img {
-		height: 45px;
+		height: 68px;
 	}
 }
 
@@ -377,7 +379,7 @@
 	}
 
 	.navbar-logo-img {
-		height: 35px;
+		height: 54px;
 	}
 
 	.navbar-right-side {

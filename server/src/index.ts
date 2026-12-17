@@ -61,6 +61,16 @@ const authLimiter = rateLimit({
 	legacyHeaders: false,
 });
 
+// L'estimation du panier est publique et recalcule tout depuis la base :
+// une limite large protège la DB sans gêner un vrai visiteur.
+const panierLimiter = rateLimit({
+	windowMs: 60 * 1000,
+	max: 60,
+	message: { message: "Trop de requêtes, réessayez dans un instant." },
+	standardHeaders: true,
+	legacyHeaders: false,
+});
+
 const contactLimiter = rateLimit({
 	windowMs: 30 * 60 * 1000,
 	max: 3,
@@ -79,7 +89,7 @@ app.use("/api/categories", categorieRoutes);
 app.use("/api/upload", uploadRoutes);
 app.use("/api/contact", contactLimiter, contactRoutes);
 app.use("/api/dimensions", dimensionRoutes);
-app.use("/api/panier", panierRoutes);
+app.use("/api/panier", panierLimiter, panierRoutes);
 app.use("/api/stripe", stripeRoutes);
 
 // Route de vérification que le serveur tourne

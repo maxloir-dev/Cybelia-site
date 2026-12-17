@@ -6,7 +6,9 @@ function Hero() {
 		<section className="hero">
 			<div className="hero-content">
 				<h1 className="hero-title">
-					Des illustrations
+					Des illustrations{" "}
+					{/* Le <br> est masqué sous 768px : sans cet espace, les deux
+					    fragments se colleraient (« ILLUSTRATIONSQUI »). */}
 					<br />
 					qui font voyager votre intérieur
 				</h1>

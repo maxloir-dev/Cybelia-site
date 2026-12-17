@@ -35,29 +35,132 @@ function autoBind(instance) {
 	});
 }
 
-function createTextTexture(
-	gl,
-	text,
-	font = "bold 30px monospace",
-	color = "black",
+/* ============================================================
+   Titres des vignettes
+
+   Le texte est dessiné dans un canvas 2D puis plaqué en texture sur un
+   plan WebGL. Le canvas a une largeur de référence FIXE qui représente la
+   largeur d'une vignette : comme la texture est toujours étirée sur cette
+   même largeur, un pixel de canvas vaut toujours la même taille à l'écran,
+   quel que soit le titre. C'est ce qui garantit une taille de texte
+   identique sur toutes les vignettes.
+   ============================================================ */
+
+const TITRE_LARGEUR_REF = 600; // px de canvas = largeur d'une vignette
+const TITRE_MARGE = 12;
+const TITRE_TAILLE_BASE = 44; // px dans le repère du canvas
+const TITRE_INTERLIGNE = 1.25;
+const TITRE_LIGNES_MAX = 2;
+const TITRE_TAILLE_MIN_ECRAN = 14; // px réels à l'écran, plancher de lisibilité
+const TITRE_ECART_LOCAL = 0.04; // écart image/titre, en fraction de hauteur de vignette
+
+// "200 44px \"Oswald\", sans-serif" → graisse et famille, pour pouvoir
+// recomposer la même police à une autre taille.
+function decomposerPolice(police: string) {
+	const correspondance = police.match(/^(.*?)\s*\d+(?:\.\d+)?px\s*(.*)$/);
+	if (!correspondance) return { graisse: "", famille: police };
+	return { graisse: correspondance[1].trim(), famille: correspondance[2].trim() };
+}
+
+function composerPolice(police: string, taille: number) {
+	const { graisse, famille } = decomposerPolice(police);
+	return `${graisse ? `${graisse} ` : ""}${Math.round(taille)}px ${famille}`;
+}
+
+// Rogne la fin d'une ligne jusqu'à ce qu'elle tienne avec les points de suspension.
+function tronquerAvecEllipse(context, texte: string, largeurMax: number) {
+	let coupe = texte;
+	while (
+		coupe.length > 1 &&
+		context.measureText(`${coupe}…`).width > largeurMax
+	) {
+		coupe = coupe.slice(0, -1);
+	}
+	return `${coupe.trimEnd()}…`;
+}
+
+// Découpe aux espaces tant que la ligne tient, LIGNES_MAX lignes au plus.
+// Ce qui dépasse est signalé par « … » en fin de dernière ligne.
+function decouperEnLignes(
+	context,
+	texte: string,
+	largeurMax: number,
+	lignesMax: number,
 ) {
+	const mots = texte.split(/\s+/).filter(Boolean);
+	const lignes: string[] = [];
+	let i = 0;
+	while (i < mots.length && lignes.length < lignesMax) {
+		let ligne = mots[i];
+		i += 1;
+		while (i < mots.length) {
+			const essai = `${ligne} ${mots[i]}`;
+			if (context.measureText(essai).width > largeurMax) break;
+			ligne = essai;
+			i += 1;
+		}
+		lignes.push(ligne);
+	}
+	if (lignes.length === 0) return lignes;
+	const resteDuTexte = i < mots.length;
+	const derniere = lignes[lignes.length - 1];
+	if (resteDuTexte || context.measureText(derniere).width > largeurMax) {
+		lignes[lignes.length - 1] = tronquerAvecEllipse(
+			context,
+			derniere,
+			largeurMax,
+		);
+	}
+	// Un mot seul plus large que la vignette déborderait aussi sur les lignes
+	// intermédiaires : on les rogne de la même façon.
+	for (let n = 0; n < lignes.length - 1; n += 1) {
+		if (context.measureText(lignes[n]).width > largeurMax) {
+			lignes[n] = tronquerAvecEllipse(context, lignes[n], largeurMax);
+		}
+	}
+	return lignes;
+}
+
+function createTextTexture(gl, text, police: string, color = "black") {
+	// Sur écran haute densité, un canvas à l'échelle 1 donnerait un texte flou.
+	const dpr = Math.min(window.devicePixelRatio || 1, 2);
 	const canvas = document.createElement("canvas");
 	const context = canvas.getContext("2d");
-	context.font = font;
-	const metrics = context.measureText(text);
-	const textWidth = Math.ceil(metrics.width);
-	const textHeight = Math.ceil(parseInt(font, 10) * 1.2);
-	canvas.width = textWidth + 20;
-	canvas.height = textHeight + 20;
-	context.font = font;
+
+	context.font = police;
+	const largeurUtile = TITRE_LARGEUR_REF - TITRE_MARGE * 2;
+	const lignes = decouperEnLignes(
+		context,
+		text,
+		largeurUtile,
+		TITRE_LIGNES_MAX,
+	);
+
+	const taille = Number.parseFloat(police.match(/(\d+(?:\.\d+)?)px/)?.[1] ?? "0");
+	const hauteurLigne = Math.ceil(taille * TITRE_INTERLIGNE);
+	const largeurCss = TITRE_LARGEUR_REF;
+	const hauteurCss = hauteurLigne * Math.max(lignes.length, 1) + TITRE_MARGE * 2;
+
+	// Redimensionner le canvas réinitialise le contexte : tout se repositionne après.
+	canvas.width = Math.ceil(largeurCss * dpr);
+	canvas.height = Math.ceil(hauteurCss * dpr);
+	context.scale(dpr, dpr);
+	context.font = police;
 	context.fillStyle = color;
 	context.textBaseline = "middle";
 	context.textAlign = "center";
-	context.clearRect(0, 0, canvas.width, canvas.height);
-	context.fillText(text, canvas.width / 2, canvas.height / 2);
+	context.clearRect(0, 0, largeurCss, hauteurCss);
+	lignes.forEach((ligne, n) => {
+		context.fillText(
+			ligne,
+			largeurCss / 2,
+			TITRE_MARGE + hauteurLigne * (n + 0.5),
+		);
+	});
+
 	const texture = new Texture(gl, { generateMipmaps: false });
 	texture.image = canvas;
-	return { texture, width: canvas.width, height: canvas.height };
+	return { texture, width: largeurCss, height: hauteurCss };
 }
 
 class Title {
@@ -68,13 +171,20 @@ class Title {
 	textColor: string;
 	font: string;
 	mesh: any;
+	screen: any;
+	viewport: any;
+	tailleCourante: number;
+	hauteurTexture: number;
+	detruit: boolean;
 	constructor({
 		gl,
 		plane,
 		renderer,
 		text,
 		textColor = "#545050",
-		font = "30px sans-serif",
+		font = '200 30px "Oswald", sans-serif',
+		screen,
+		viewport,
 	}: {
 		gl: any;
 		plane: any;
@@ -82,7 +192,8 @@ class Title {
 		text: any;
 		textColor?: string;
 		font?: string;
-		fontFamily?: string;
+		screen?: any;
+		viewport?: any;
 	}) {
 		autoBind(this);
 		this.gl = gl;
@@ -91,15 +202,25 @@ class Title {
 		this.text = text;
 		this.textColor = textColor;
 		this.font = font;
+		this.screen = screen;
+		this.viewport = viewport;
+		this.tailleCourante = 0;
+		this.hauteurTexture = 1;
+		this.detruit = false;
 		this.createMesh();
+		// measureText et fillText avec une police pas encore chargée mesurent et
+		// dessinent la police de secours : on redessine une fois les polices prêtes.
+		if (typeof document !== "undefined" && document.fonts?.ready) {
+			document.fonts.ready.then(() => {
+				// La galerie peut avoir été démontée pendant le chargement des
+				// polices : redessiner sur un contexte libéré n'a aucun sens.
+				if (this.detruit || !this.mesh) return;
+				this.tailleCourante = 0;
+				this.layout();
+			});
+		}
 	}
 	createMesh() {
-		const { texture, width, height } = createTextTexture(
-			this.gl,
-			this.text,
-			this.font,
-			this.textColor,
-		);
 		const geometry = new Plane(this.gl);
 		const program = new Program(this.gl, {
 			vertex: `
@@ -123,16 +244,69 @@ class Title {
           gl_FragColor = color;
         }
       `,
-			uniforms: { tMap: { value: texture } },
+			uniforms: { tMap: { value: new Texture(this.gl) } },
 			transparent: true,
 		});
 		this.mesh = new Mesh(this.gl, { geometry, program });
-		const aspect = width / height;
-		const textHeight = this.plane.scale.y * 0.15;
-		const textWidth = textHeight * aspect;
-		this.mesh.scale.set(textWidth, textHeight, 1);
-		this.mesh.position.y = -this.plane.scale.y * 0.5 - textHeight * 0.5 - 0.05;
 		this.mesh.setParent(this.plane);
+		// Pas de layout() ici : plane.scale vaut encore (1,1,1) à ce stade.
+		// Media.onResize(), appelé juste après, s'en charge avec les bonnes valeurs.
+	}
+	// Taille de police à utiliser dans le canvas pour que le texte ne descende
+	// jamais sous TITRE_TAILLE_MIN_ECRAN pixels réels. Plus le texte est gros
+	// dans le canvas, moins il entre de caractères : il sera coupé plus tôt.
+	tailleCanvas() {
+		if (!this.screen || !this.viewport) return TITRE_TAILLE_BASE;
+		const pxParUniteMonde = this.screen.width / this.viewport.width;
+		const largeurVignetteEcran = this.plane.scale.x * pxParUniteMonde;
+		if (largeurVignetteEcran <= 0) return TITRE_TAILLE_BASE;
+		const tailleReelle =
+			(TITRE_TAILLE_BASE / TITRE_LARGEUR_REF) * largeurVignetteEcran;
+		if (tailleReelle >= TITRE_TAILLE_MIN_ECRAN) return TITRE_TAILLE_BASE;
+		return (TITRE_TAILLE_MIN_ECRAN * TITRE_LARGEUR_REF) / largeurVignetteEcran;
+	}
+	layout({ screen, viewport }: { screen?: any; viewport?: any } = {}) {
+		if (screen) this.screen = screen;
+		if (viewport) this.viewport = viewport;
+		if (this.detruit || !this.mesh) return;
+
+		const taille = this.tailleCanvas();
+		// La texture n'est refaite que si la taille de police change :
+		// un simple redimensionnement ne recrée pas tous les canvas pour rien.
+		if (Math.abs(taille - this.tailleCourante) > 0.5) {
+			const { texture, width, height } = createTextTexture(
+				this.gl,
+				this.text,
+				composerPolice(this.font, taille),
+				this.textColor,
+			);
+			// L'ancienne texture n'est plus référencée : sans delete explicite,
+			// elle resterait en mémoire GPU jusqu'à la perte du contexte.
+			const ancienne = this.mesh.program.uniforms.tMap.value;
+			this.mesh.program.uniforms.tMap.value = texture;
+			if (ancienne?.texture) this.gl.deleteTexture(ancienne.texture);
+			this.hauteurTexture = height / width;
+			this.tailleCourante = taille;
+		}
+
+		// ATTENTION : le mesh est enfant de `plane`, donc son échelle et sa
+		// position sont dans l'espace LOCAL du plan — elles sont multipliées par
+		// plane.scale au rendu. Tout se raisonne ici en fraction de vignette :
+		//   scale.x = 1  -> exactement la largeur de la vignette
+		//   y = -0.5     -> le bord bas de l'image
+		// Le plan ayant une échelle non uniforme, la hauteur est corrigée par le
+		// rapport scale.x / scale.y pour que le texte ne soit pas déformé.
+		const hauteurLocale =
+			(this.plane.scale.x / this.plane.scale.y) * this.hauteurTexture;
+		this.mesh.scale.set(1, hauteurLocale, 1);
+		this.mesh.position.y = -0.5 - hauteurLocale * 0.5 - TITRE_ECART_LOCAL;
+	}
+	destroy() {
+		this.detruit = true;
+		const texture = this.mesh?.program?.uniforms?.tMap?.value;
+		if (texture?.texture) this.gl.deleteTexture(texture.texture);
+		if (this.mesh?.setParent) this.mesh.setParent(null);
+		this.mesh = null;
 	}
 }
 
@@ -283,6 +457,13 @@ class Media {
 		});
 		this.plane.setParent(this.scene);
 	}
+	destroy() {
+		this.title?.destroy?.();
+		const texture = this.program?.uniforms?.tMap?.value;
+		if (texture?.texture) this.gl.deleteTexture(texture.texture);
+		if (this.program?.program) this.gl.deleteProgram(this.program.program);
+		if (this.plane?.setParent) this.plane.setParent(null);
+	}
 	createTitle() {
 		this.title = new Title({
 			gl: this.gl,
@@ -290,7 +471,9 @@ class Media {
 			renderer: this.renderer,
 			text: this.text,
 			textColor: this.textColor,
-			fontFamily: this.font,
+			font: this.font,
+			screen: this.screen,
+			viewport: this.viewport,
 		});
 	}
 	update(scroll, direction) {
@@ -354,6 +537,11 @@ class Media {
 			this.plane.scale.x,
 			this.plane.scale.y,
 		];
+		// L'échelle de la vignette vient de changer : le titre doit la suivre,
+		// sinon il garde celle du tout premier rendu.
+		if (this.title) {
+			this.title.layout({ screen: this.screen, viewport: this.viewport });
+		}
 		this.padding = 2;
 		this.width = this.plane.scale.x + this.padding;
 		this.widthTotal = this.width * this.length;
@@ -397,7 +585,7 @@ class App {
 			bend,
 			textColor = "#ffffff",
 			borderRadius = 0,
-			font = "bold 30px Figtree",
+			font = '200 30px "Oswald", sans-serif',
 			scrollSpeed = 2,
 			scrollEase = 0.05,
 		}: {
@@ -617,6 +805,13 @@ class App {
 		window.removeEventListener("touchstart", this.boundOnTouchDown);
 		window.removeEventListener("touchmove", this.boundOnTouchMove);
 		window.removeEventListener("touchend", this.boundOnTouchUp);
+
+		// Textures et programmes des vignettes et de leurs titres.
+		if (this.medias) {
+			for (const media of this.medias) media.destroy?.();
+			this.medias = null;
+		}
+
 		if (
 			this.renderer &&
 			this.renderer.gl &&
@@ -624,6 +819,12 @@ class App {
 		) {
 			this.renderer.gl.canvas.parentNode.removeChild(this.renderer.gl.canvas);
 		}
+
+		// Sans ça, chaque montage laisse un contexte WebGL vivant : les
+		// navigateurs en plafonnent une quinzaine, après quoi la galerie
+		// disparaît. StrictMode en crée deux par montage en développement.
+		const perteContexte = this.renderer?.gl?.getExtension("WEBGL_lose_context");
+		perteContexte?.loseContext();
 	}
 }
 
@@ -632,7 +833,7 @@ export default function CircularGallery({
 	bend = 3,
 	textColor = "#ffffff",
 	borderRadius = 0.05,
-	font = "bold 30px Figtree",
+	font = '200 30px "Oswald", sans-serif',
 	scrollSpeed = 2,
 	scrollEase = 0.05,
 }: {

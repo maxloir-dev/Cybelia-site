@@ -10,6 +10,9 @@ import {
 // car chaque format part dans son propre emballage.
 const ARTICLES_PAR_FORFAIT = 3;
 
+// Nombre maximum de lignes distinctes acceptées dans un panier.
+const LIGNES_MAX = 50;
+
 // Tarifs utilisés quand l'article n'a pas de dimension : les dimensions ne
 // concernent que les affiches.
 // ⬇️ C'est ici qu'on modifie ces valeurs.
@@ -35,40 +38,73 @@ export interface LigneVerifiee {
 	dimension_label: string | null;
 }
 
+// Une ligne de livraison telle qu'elle est affichée : un envoi par format.
+// Les frais ne sont JAMAIS rattachés à un produit ni répartis entre eux —
+// un même format partagé par deux produits reste un seul forfait.
+export interface DetailFraisLivraison {
+	label: string; // "30 × 40 cm"
+	quantite: number; // articles de ce format
+	nb_forfaits: number; // 2 dès 4 articles
+	forfait_unitaire: number;
+	montant: number; // nb_forfaits x forfait_unitaire
+}
+
 export interface PanierVerifie {
 	lignesVerifiees: LigneVerifiee[];
+	frais_details: DetailFraisLivraison[];
 	sous_total: number; // articles seuls, en euros
 	frais_livraison: number; // en euros
 	montant_total: number; // sous_total + frais_livraison, en euros
 }
 
 // Ce qui sert au calcul des frais, sans alourdir LigneVerifiee
-interface LigneAvecLivraison {
+export interface LigneAvecLivraison {
 	ligne: LigneVerifiee;
 	groupe: string; // articles partageant le même emballage
+	libelle: string; // nom lisible de ce groupe
 	forfait: number; // tarif d'un envoi pour ce groupe
 }
 
 const arrondir = (montant: number): number => Math.round(montant * 100) / 100;
 
-// Additionne un forfait par tranche de 3 articles, pour chaque groupe.
-const calculerFraisLivraison = (details: LigneAvecLivraison[]): number => {
-	const groupes = new Map<string, { quantite: number; forfait: number }>();
+// Partie PURE du calcul : aucun accès à la base, donc testable directement.
+// Un forfait par tranche de 3 articles entamée, pour chaque groupe d'emballage.
+export const composerPanier = (details: LigneAvecLivraison[]): PanierVerifie => {
+	const lignesVerifiees = details.map((detail) => detail.ligne);
 
+	const sous_total = arrondir(
+		lignesVerifiees.reduce(
+			(total, ligne) => total + ligne.quantite * ligne.prix_unitaire,
+			0,
+		),
+	);
+
+	const groupes = new Map<string, DetailFraisLivraison>();
 	for (const detail of details) {
 		const cumul = groupes.get(detail.groupe);
+		const quantite = (cumul?.quantite ?? 0) + detail.ligne.quantite;
+		const nb_forfaits = Math.ceil(quantite / ARTICLES_PAR_FORFAIT);
 		groupes.set(detail.groupe, {
-			quantite: (cumul?.quantite ?? 0) + detail.ligne.quantite,
-			forfait: detail.forfait,
+			label: detail.libelle,
+			quantite,
+			nb_forfaits,
+			forfait_unitaire: detail.forfait,
+			montant: arrondir(nb_forfaits * detail.forfait),
 		});
 	}
 
-	let frais = 0;
-	for (const groupe of groupes.values()) {
-		frais += Math.ceil(groupe.quantite / ARTICLES_PAR_FORFAIT) * groupe.forfait;
-	}
+	const frais_details = [...groupes.values()];
+	const frais_livraison = arrondir(
+		frais_details.reduce((total, frais) => total + frais.montant, 0),
+	);
 
-	return arrondir(frais);
+	return {
+		lignesVerifiees,
+		frais_details,
+		sous_total,
+		frais_livraison,
+		montant_total: arrondir(sous_total + frais_livraison),
+	};
 };
 
 // Recalcule prix et montant total UNIQUEMENT à partir de la base de données.
@@ -79,6 +115,10 @@ export const calculerPanier = async (
 ): Promise<PanierVerifie> => {
 	if (!Array.isArray(lignes) || lignes.length === 0) {
 		throw new Error("Panier vide ou invalide");
+	}
+	// Chaque ligne déclenche une requête produit : on borne le coût d'un appel.
+	if (lignes.length > LIGNES_MAX) {
+		throw new Error(`Un panier ne peut pas dépasser ${LIGNES_MAX} articles différents`);
 	}
 
 	const toutesLesDimensions = await getAllDimensions();
@@ -98,6 +138,7 @@ export const calculerPanier = async (
 
 			// Sans dimension, le tarif dépend de la catégorie du produit
 			let groupe = `categorie:${produit.categorie}`;
+			let libelle = String(produit.categorie);
 			let forfait = FRAIS_PAR_CATEGORIE[produit.categorie] ?? FRAIS_PAR_DEFAUT;
 
 			if (ligne.dimension_id) {
@@ -115,7 +156,10 @@ export const calculerPanier = async (
 				dimension_label = dim?.label ?? null;
 
 				groupe = `dimension:${ligne.dimension_id}`;
-				if (dim) forfait = Number(dim.frais_livraison);
+				if (dim) {
+					libelle = dim.label;
+					forfait = Number(dim.frais_livraison);
+				}
 			}
 
 			return {
@@ -128,26 +172,11 @@ export const calculerPanier = async (
 					dimension_label,
 				},
 				groupe,
+				libelle,
 				forfait,
 			};
 		}),
 	);
 
-	const lignesVerifiees = details.map((detail) => detail.ligne);
-
-	const sous_total = arrondir(
-		lignesVerifiees.reduce(
-			(total, ligne) => total + ligne.quantite * ligne.prix_unitaire,
-			0,
-		),
-	);
-
-	const frais_livraison = calculerFraisLivraison(details);
-
-	return {
-		lignesVerifiees,
-		sous_total,
-		frais_livraison,
-		montant_total: arrondir(sous_total + frais_livraison),
-	};
+	return composerPanier(details);
 };

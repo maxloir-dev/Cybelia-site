@@ -64,6 +64,24 @@
 	opacity: 0.8;
 }
 
+/* Entre 768 et 1024px, le titre hérité du h1 global (3rem) passait sur
+   3 lignes et masquait la moitié de l'image du carousel. */
+@media (max-width: 1024px) {
+	.hero {
+		padding-left: 40px;
+	}
+
+	.hero-title {
+		font-size: 2rem;
+		line-height: 1.25;
+	}
+
+	.hero-subtitle {
+		font-size: 0.95rem;
+		max-width: 420px;
+	}
+}
+
 @media (max-width: 768px) {
 	.hero {
 		position: absolute;

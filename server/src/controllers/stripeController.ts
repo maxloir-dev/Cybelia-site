@@ -6,6 +6,7 @@ type StripeEvent = ReturnType<typeof stripe.webhooks.constructEvent>;
 type StripePaymentIntent = Awaited<ReturnType<typeof stripe.paymentIntents.create>>;
 import type { AuthRequest } from "../middlewares/authMiddleware";
 import { calculerPanier, type LignePanier } from "../services/panierService";
+import { verifierZoneLivraison } from "../services/livraisonService";
 import {
 	createCommande,
 	createLignesCommande,
@@ -13,6 +14,46 @@ import {
 	type LivraisonData,
 } from "../models/commandeModel";
 import { envoyerEmailConfirmationCommande } from "../config/email";
+
+// Un PaymentIntent déjà confirmé ou annulé ne peut plus être modifié ;
+// seul celui qui attend encore un moyen de paiement est réutilisable.
+const STATUTS_REUTILISABLES = ["requires_payment_method", "requires_confirmation"];
+
+// Réutilise le PaymentIntent fourni par le client s'il lui appartient et s'il
+// est encore modifiable, sinon en crée un nouveau.
+async function creerOuMettreAJour(
+	payment_intent_id: string | undefined,
+	utilisateur_id: number,
+	amount: number,
+	metadata: Record<string, string>,
+) {
+	if (payment_intent_id) {
+		try {
+			const existant = await stripe.paymentIntents.retrieve(payment_intent_id);
+			// Un id est devinable : on vérifie que le PaymentIntent est bien celui
+			// de l'utilisateur authentifié avant d'y toucher.
+			if (
+				existant.metadata?.utilisateur_id === String(utilisateur_id) &&
+				STATUTS_REUTILISABLES.includes(existant.status)
+			) {
+				return await stripe.paymentIntents.update(payment_intent_id, {
+					amount,
+					metadata,
+				});
+			}
+		} catch (err: any) {
+			// Id inconnu ou expiré : on retombe simplement sur une création.
+			console.warn("[create-payment-intent] réutilisation impossible :", err?.code);
+		}
+	}
+
+	return await stripe.paymentIntents.create({
+		amount,
+		currency: "eur",
+		payment_method_types: ["card"],
+		metadata,
+	});
+}
 
 // ============================================
 // Création du PaymentIntent
@@ -22,9 +63,10 @@ import { envoyerEmailConfirmationCommande } from "../config/email";
 // commande côté serveur quand le paiement réussira (via le webhook).
 // ============================================
 export const createPaymentIntent = async (req: AuthRequest, res: Response) => {
-	const { lignes, livraison } = req.body as {
+	const { lignes, livraison, payment_intent_id } = req.body as {
 		lignes: LignePanier[];
 		livraison: LivraisonData;
+		payment_intent_id?: string;
 	};
 	const utilisateur_id = req.utilisateur!.id;
 
@@ -33,16 +75,42 @@ export const createPaymentIntent = async (req: AuthRequest, res: Response) => {
 		return;
 	}
 
+	// Les CGV (article 7) limitent la vente à la France métropolitaine.
+	// Le client n'a plus de champ libre, mais la requête peut être forgée.
+	const erreurZone = verifierZoneLivraison(livraison);
+	if (erreurZone) {
+		res.status(400).json({ error: erreurZone });
+		return;
+	}
+
+	// Le montant est recalculé depuis la DB — jamais celui fourni par le client.
+	// Un panier invalide est une erreur du client : 400.
+	let amount: number;
+	let sous_total: number;
+	let frais_livraison: number;
 	try {
-		// Le montant est recalculé depuis la DB — jamais celui fourni par le client.
-		const { montant_total } = await calculerPanier(lignes);
+		const panier = await calculerPanier(lignes);
+		sous_total = panier.sous_total;
+		frais_livraison = panier.frais_livraison;
 
 		// Stripe attend un entier en centimes.
-		const amount = Math.round(montant_total * 100);
-		if (amount <= 0) {
+		amount = Math.round(panier.montant_total * 100);
+		if (!Number.isInteger(amount) || amount <= 0) {
 			res.status(400).json({ error: "Montant invalide" });
 			return;
 		}
+	} catch (err: any) {
+		console.error("[create-payment-intent] panier invalide :", {
+			message: err?.message,
+			utilisateur_id,
+			nb_lignes: Array.isArray(lignes) ? lignes.length : 0,
+		});
+		res.status(400).json({ error: err.message });
+		return;
+	}
+
+	// À partir d'ici, l'échec ne vient plus du client mais de Stripe : 502.
+	try {
 
 		// Lignes compactées pour tenir dans la metadata (limite 500 caractères/valeur) :
 		// [[produit_id, quantite, dimension_id|0], ...]
@@ -50,13 +118,14 @@ export const createPaymentIntent = async (req: AuthRequest, res: Response) => {
 			lignes.map((l) => [l.produit_id, l.quantite, l.dimension_id ?? 0]),
 		);
 
-		const paymentIntent = await stripe.paymentIntents.create({
-			amount,
-			currency: "eur",
-			payment_method_types: ["card"],
-			metadata: {
+		const metadata = {
 				utilisateur_id: String(utilisateur_id),
 				lignes: lignesCompactes,
+				// Montants figés à la création : le webhook les relit au lieu de
+				// les recalculer, pour que la commande reflète ce qui a été facturé
+				// même si un prix change en base entre-temps.
+				sous_total: sous_total.toFixed(2),
+				frais_livraison: frais_livraison.toFixed(2),
 				// Adresse de livraison éclatée par champ (chaque valeur reste courte)
 				prenom: livraison.prenom,
 				nom: livraison.nom,
@@ -66,13 +135,35 @@ export const createPaymentIntent = async (req: AuthRequest, res: Response) => {
 				code_postal: livraison.code_postal,
 				ville: livraison.ville,
 				pays: livraison.pays,
-			},
-		});
+		};
 
-		res.json({ clientSecret: paymentIntent.client_secret });
+		// Le tunnel peut relancer cet appel (changement de panier ou d'adresse).
+		// Mettre à jour le PaymentIntent existant évite d'en semer des dizaines
+		// en « requires_payment_method » dans le tableau de bord Stripe.
+		const paymentIntent = await creerOuMettreAJour(
+			payment_intent_id,
+			utilisateur_id,
+			amount,
+			metadata,
+		);
+
+		res.json({
+			clientSecret: paymentIntent.client_secret,
+			paymentIntentId: paymentIntent.id,
+		});
 	} catch (err: any) {
-		console.error("[create-payment-intent] échec :", err);
-		res.status(400).json({ error: err.message });
+		// Jamais de clé ni de donnée de carte ici : seulement de quoi
+		// identifier la panne dans les logs Railway.
+		console.error("[create-payment-intent] échec Stripe :", {
+			type: err?.type,
+			code: err?.code,
+			statut_stripe: err?.statusCode,
+			message: err?.raw?.message ?? err?.message,
+			amount,
+			utilisateur_id,
+			nb_lignes: Array.isArray(lignes) ? lignes.length : 0,
+		});
+		res.status(502).json({ error: err?.raw?.message ?? err.message });
 	}
 };
 
@@ -147,9 +238,31 @@ async function creerCommandeDepuisPaymentIntent(pi: StripePaymentIntent) {
 		pays: m.pays,
 	};
 
-	// Prix recalculés depuis la DB (ne jamais faire confiance à des montants stockés)
-	const { lignesVerifiees, montant_total, frais_livraison } =
-		await calculerPanier(lignes);
+	// Les lignes sont revalorisées depuis la base pour figer nom, format et prix
+	// unitaire dans la commande. Le MONTANT, lui, ne vient pas de ce recalcul :
+	// seul pi.amount dit ce qui a réellement été débité.
+	const {
+		lignesVerifiees,
+		montant_total: montant_recalcule,
+		frais_livraison: frais_recalcules,
+	} = await calculerPanier(lignes);
+
+	const montant_total = pi.amount / 100;
+	// Frais figés à la création du PaymentIntent ; repli sur le recalcul pour
+	// les PaymentIntents créés avant l'ajout de cette metadata.
+	const frais_livraison = m.frais_livraison
+		? Number(m.frais_livraison)
+		: frais_recalcules;
+
+	// Un écart signale qu'un prix ou un tarif a bougé entre le paiement et le
+	// webhook : la commande reste juste (pi.amount fait foi), mais il faut le savoir.
+	if (Math.round(montant_recalcule * 100) !== pi.amount) {
+		console.error("[webhook] écart de montant détecté", {
+			payment_intent: pi.id,
+			debite_centimes: pi.amount,
+			recalcule_centimes: Math.round(montant_recalcule * 100),
+		});
+	}
 
 	const commande_id = await createCommande(
 		utilisateur_id,
