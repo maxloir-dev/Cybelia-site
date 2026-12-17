@@ -9,6 +9,9 @@
 	--color-secondary: #6b6b6b;
 	--color-text: #965846;
 	--color-background: #9e7b65;
+	/* Bas de page. Ne pas éclaircir : contraste minimum du texte blanc
+	   (4,56:1 pour 4,5:1 requis en AA). */
+	--color-footer: #a8644f;
 }
 
 /* Reset */

@@ -1,5 +1,7 @@
 .footer {
-	background-color: var(--color-background);
+	/* Terracotta de la cliente (#bb6f58), très légèrement foncé.
+	   Valeur et mise en garde dans styles.css (--color-footer). */
+	background-color: var(--color-footer);
 	color: #fff;
 	padding: 40px 40px 24px;
 	margin-top: 0;
@@ -26,13 +28,33 @@
 }
 
 .footer-logo-img {
-	height: 50px; /* Ajusté pour ressembler à la taille d'icône de la capture */
+	/* 50px rendait le sous-titre du logo illisible */
+	height: 80px;
 	width: auto;
 }
 
-.footer-brand .signature {
+.footer-brand-texte {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 2px;
+}
+
+/* Même typographie que le nom dessiné dans le logo */
+.footer-brand-nom {
+	font-family: var(--font-title);
 	font-size: 1.5rem;
 	font-weight: 500;
+	letter-spacing: 0.06em;
+	color: #fff;
+	/* Le trait d'union ne doit pas servir de point de césure */
+	white-space: nowrap;
+}
+
+.footer-brand-personne {
+	font-family: var(--font-title);
+	font-size: 1rem;
+	letter-spacing: 0.12em;
 	color: #fff;
 }
 
@@ -116,5 +138,24 @@
 	.footer-brand {
 		flex-direction: column; /* Aligne logo et texte verticalement sur petit écran */
 		gap: 6px;
+	}
+
+	.footer-brand-texte {
+		align-items: center;
+	}
+
+	.footer-logo-img {
+		height: 64px;
+	}
+
+	/* Avec `nowrap`, un texte trop long déborderait au lieu de se couper :
+	   la taille suit donc la largeur d'écran. ~14px à 360px, pour 280px
+	   de largeur utile (40px de padding de chaque côté). */
+	.footer-brand-nom {
+		font-size: clamp(0.85rem, 4vw, 1.25rem);
+	}
+
+	.footer-brand-personne {
+		font-size: clamp(0.75rem, 3.2vw, 1rem);
 	}
 }

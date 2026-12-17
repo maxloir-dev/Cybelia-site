@@ -4,7 +4,10 @@
 .carousel {
 	position: relative;
 	width: 100%;
-	height: 550px;
+	/* Hauteur dictée par le format de l'image, plus par une valeur figée :
+	   le cadrage reste identique quelle que soit la largeur d'écran. */
+	aspect-ratio: 16 / 9;
+	max-height: 80vh;
 	overflow: hidden;
 	margin-top: 105px;
 }
@@ -78,14 +81,16 @@
 
 @media (max-width: 1024px) {
 	.carousel {
-		height: 450px;
 		margin-top: 90px;
 	}
 }
 
 @media (max-width: 768px) {
 	.carousel {
-		height: 440px !important;
+		/* Format plus haut sur mobile : en 16/9 l'image serait trop écrasée
+		   et le texte du Hero n'aurait plus de place. */
+		aspect-ratio: 4 / 5;
+		max-height: 70vh;
 		margin-top: 70px;
 	}
 

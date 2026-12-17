@@ -11,10 +11,13 @@ function Footer() {
 				{/* Logo + Marque centrés */}
 				<div className="footer-brand">
 					<img src={cybeliaLogoBlanc} alt="" className="footer-logo-img" />
-					<span className="signature">Cybelia</span>
-					<p className="footer-tagline">
-						— Architecte d'intérieur et illustratrice
-					</p>
+					<div className="footer-brand-texte">
+						<span className="footer-brand-nom">Cybelia-architecture</span>
+						<span className="footer-brand-personne">Cybélia Charrier</span>
+						<p className="footer-tagline">
+							— Architecte d'intérieur et illustratrice
+						</p>
+					</div>
 				</div>
 
 				{/* Tous les liens sur une seule ligne horizontale */}

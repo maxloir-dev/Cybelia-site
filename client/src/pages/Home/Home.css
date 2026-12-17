@@ -93,9 +93,14 @@
 }
 
 .gallery-wrapper {
-	flex: 1;
+	/* Surtout pas `flex: 1` : dans .section (flex colonne), son flex-basis: 0%
+	   remplace `height`, et la hauteur retombait sur la taille intrinsèque du
+	   canvas — lui-même dimensionné d'après ce conteneur. Boucle circulaire qui
+	   donnait 641px ici et 181px sur mobile. `flex: none` rend la main à height.
+	   Largeur d'une vignette = 0,533 x cette hauteur. */
+	flex: none;
 	position: relative;
-	height: 600px;
+	height: 640px;
 	width: 100%;
 }
 
@@ -451,6 +456,7 @@
 	}
 
 	.gallery-wrapper {
+		/* 400px -> vignettes de 213px (contre 95px avec l'ancienne boucle) */
 		height: 400px;
 	}
 
@@ -509,7 +515,6 @@
 	.hero-container {
 		display: block;
 		position: relative;
-		height: 440px !important;
 		width: 100%;
 		overflow: hidden;
 	}
