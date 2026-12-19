@@ -13,7 +13,7 @@ import { cloudinaryUrl } from "../../lib/cloudinary";
 import SEO from "../../components/SEO/SEO";
 
 const aproposImg =
-	"https://res.cloudinary.com/dgi4qubrq/image/upload/v1783414640/photo_cybe%CC%81lia_c6dutv.jpg";
+	"https://res.cloudinary.com/dgi4qubrq/image/upload/v1782071961/Photo_de_moi_a72vwx.jpg";
 
 const CATEGORIE_CARTE_POSTALE = 1;
 const CATEGORIE_AFFICHE = 2;
